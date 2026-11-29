@@ -1,0 +1,22 @@
+--- a/target/linux/ramips/image/mt7620.mk
++++ b/target/linux/ramips/image/mt7620.mk
+@@ -1634,3 +1634,17 @@
+   SUPPORTED_DEVICES += kng_rc
+ endef
+ TARGET_DEVICES += zyxel_keenetic-viva
++
++define Device/tplink_cpe520g
++  SOC := mt7620a
++  IMAGE_SIZE := 16256k
++  DEVICE_VENDOR := TP-LINK
++  DEVICE_MODEL := TL-CPE520G
++  DEVICE_VARIANT := V1.0
++  DEVICE_PACKAGES := kmod-mt76x2 kmod-usb2 kmod-usb-ohci kmod-switch-rtl8367b
++  SUPPORTED_DEVICES += cpe520g-v1
++  IMAGES += initramfs-kernel.bin
++  # 关键：原厂 U-Boot 把内核load到 0x80001000，而 OpenWrt mt7620 内核链接在
++  # 0x80000000，差 0x1000 会无声死机。用官方 relocate-kernel 桩解决。
++  KERNEL := kernel-bin | append-dtb | relocate-kernel 0x80000000 | lzma | uImage lzma
++  KERNEL_INITRAMFS := kernel-bin | append-dtb | relocate-kernel 0x80000000 | lzma | uImage lzma
++endef
++TARGET_DEVICES += tplink_cpe520g

@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/*
+ * TP-LINK TL-CPE520G V1.0
+ *   SoC      : MediaTek MT7620A (MIPS 24Kc 580MHz, integrated DDR2)
+ *   2.4GHz   : MT7620 built-in (rt2800soc)
+ *   5GHz     : MT7612E via PCIe (mt76x2e)
+ *   Switch   : Realtek RTL8367S-CG, 2x Gigabit (CPE 网桥)
+ *   Flash    : 16MB SPI-NOR (替换原厂 GD25Q16C 2MB)
+ *   U-Boot   : stock Ralink/Realtek-SDK 1.1.3 (Sep 14 2018), serial 57600 8N1
+ *
+ * 依据：从用户原厂 2MB 备份实测还原
+ *   0xF800  2.4G EEPROM 0x200B, magic 28 76 (0x7628), MAC@+4
+ *   0xFC00  5G   EEPROM 0x200B, magic 62 76 (0x7662), MAC@+4
+ *   0x10000 MINIFS 0x5000
+ *   0x15000 firmware (厂商容器头 55AA9DD1, U-Boot 从 0x15200 读裸 LZMA)
+ *
+ * 参考：MERCURY D121G / TP-LINK Archer C5 v4（同一套 RTL8367S 参考设计）
+ * 注意：CPE520G 是 2 口网桥，端口映射与 3 口的 D121G 不同，见 02_network 补丁。
+ */
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+
+#include "mt7620a.dtsi"
+
+/ {
+	compatible = "tplink,cpe520g-v1", "ralink,mt7620a-soc";
+	model = "TP-LINK TL-CPE520G V1.0";
+
+	chosen {
+		/* 原厂 U-Boot 串口是 57600，不是常见的 115200 */
+		bootargs = "console=ttyS0,57600";
+	};
+
+	aliases {
+		led-boot = &led_power;
+		led-failsafe = &led_power;
+		led-running = &led_power;
+		led-upgrade = &led_power;
+		label-mac-device = &ethernet;
+	};
+
+	keys {
+		compatible = "gpio-keys";
+
+		reset {
+			label = "reset";
+			gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led_power: power {
+			function = LED_FUNCTION_POWER;
+			color = <LED_COLOR_ID_GREEN>;
+			/*
+			 * GPIO 编号未实测，先借 D121G 的值让系统能起来。
+			 * 开机后若 LED 不亮，用 `gpiofind`/`gpiod` 扫或对照明细照修正。
+			 * LED 不影响联网功能，可最后再调。
+			 */
+			gpios = <&gpio2 2 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	rtl8367s {
+		compatible = "realtek,rtl8367b";
+		/*
+		 * cpu port 7 -> extif1 on RTL8367S; RGMII, forced 1000M full duplex.
+		 * mode 1 = RGMII, speed 2 = 1000M. 与 D121G / Archer C5 v4 一致。
+		 */
+		realtek,extif = <7 1 0 1 1 1 1 1 1 2>;
+		mii-bus = <&mdio0>;
+		phy-id = <29>;
+	};
+};
+
+&gpio1 {
+	status = "okay";
+};
+
+&gpio2 {
+	status = "okay";
+};
+
+&gpio3 {
+	status = "okay";
+};
+
+&spi0 {
+	status = "okay";
+
+	flash@0 {
+		compatible = "jedec,spi-nor";
+		reg = <0>;
+		spi-max-frequency = <30000000>;
+
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			/* 原厂 U-Boot 结束于 ~0xF100，0xF800 是安全分割点 */
+			partition@0 {
+				label = "u-boot";
+				reg = <0x0 0xf800>;
+				read-only;
+			};
+
+			/*
+			 * 每台唯一，来自原厂 2MB 备份，绝不能动。
+			 * 2.4G@+0x0 (magic 28 76), 5G@+0x400 (magic 62 76), MAC@+0x4
+			 */
+			factory: partition@f800 {
+				label = "factory";
+				reg = <0xf800 0x800>;
+				read-only;
+
+				nvmem-layout {
+					compatible = "fixed-layout";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					eeprom_radio_0: eeprom@0 {
+						reg = <0x0 0x200>;
+					};
+
+					eeprom_radio_5g: eeprom@400 {
+						reg = <0x400 0x200>;
+					};
+
+					macaddr_factory_4: macaddr@4 {
+						compatible = "mac-base";
+						reg = <0x4 0x6>;
+						#nvmem-cell-cells = <1>;
+					};
+				};
+			};
+
+			/* 原厂 MINIFS 配置区，OpenWrt 不用，保留 */
+			partition@10000 {
+				label = "minifs";
+				reg = <0x10000 0x5000>;
+				read-only;
+			};
+
+			/*
+			 * 分区必须从 0x15000 开始（4K 对齐），否则 mtdpart 会强制只读、
+			 * overlay 失效。U-Boot 固定从 0x15200 读裸 LZMA，中间 13 字节
+			 * 由 make_full_flash.py 填假 LZMA 头，U-Boot 不读它。
+			 */
+			partition@15000 {
+				compatible = "lzma";
+				label = "firmware";
+				reg = <0x15000 0xfeb000>;
+			};
+		};
+	};
+};
+
+&state_default {
+	gpio {
+		groups = "i2c", "uartf", "ephy", "rgmii2";
+		function = "gpio";
+	};
+};
+
+&ethernet {
+	pinctrl-names = "default";
+	pinctrl-0 = <&rgmii1_pins &mdio_pins>;
+
+	nvmem-cells = <&macaddr_factory_4 0>;
+	nvmem-cell-names = "mac-address";
+
+	port@5 {
+		status = "okay";
+		mediatek,fixed-link = <1000 1 1 1>;
+		phy-mode = "rgmii";
+	};
+
+	mdio0: mdio-bus {
+		status = "okay";
+		/* 不指定 reset GPIO：原厂 U-Boot 已初始化好 RTL8367S，
+		 * 错误的 reset 线反而会把交换芯片按在复位态。 */
+	};
+};
+
+&pcie {
+	status = "okay";
+};
+
+&pcie0 {
+	wifi: mt76@0,0 {
+		reg = <0x0000 0 0 0 0>;
+		ieee80211-freq-limit = <5000000 6000000>;
+		nvmem-cells = <&eeprom_radio_5g>, <&macaddr_factory_4 2>;
+		nvmem-cell-names = "eeprom", "mac-address";
+	};
+};
+
+&wmac {
+	nvmem-cells = <&eeprom_radio_0>, <&macaddr_factory_4 0>;
+	nvmem-cell-names = "eeprom", "mac-address";
+};

@@ -1,0 +1,29 @@
+#
+# OpenWrt 配置种子（TP-LINK TL-CPE520G V1.0）
+#
+# 用法：
+#   cp configs/cpe520g_defconfig openwrt/.config
+#   cd openwrt && make defconfig     # ← 关键：这一步会把默认值补全
+#
+# 这是精简种子。`make defconfig` 会按本 profile 的默认值补齐其余选项。
+# 想加软件包：追加 CONFIG_PACKAGE_xxx=y 再 make defconfig。
+#
+
+# ---- 目标平台 ----
+CONFIG_TARGET_ramips=y
+CONFIG_TARGET_ramips_mt7620=y
+CONFIG_TARGET_ramips_mt7620_DEVICE_tplink_cpe520g=y
+
+# ---- 镜像格式 ----
+CONFIG_TARGET_ROOTFS_SQUASHFS=y
+CONFIG_TARGET_ROOTFS_INITRAMFS=y
+
+# ---- 带 Web 界面 ----
+CONFIG_PACKAGE_luci=y
+
+# ---- 中文界面（可选，联网后装更省事）----
+# opkg update && opkg install luci-i18n-base-zh-cn
+# CONFIG_LUCI_LANG_zh_Hans=y
+# CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
+# CONFIG_PACKAGE_luci-i18n-firewall-zh-cn=y
+# CONFIG_PACKAGE_luci-i18n-package-manager-zh-cn=y
