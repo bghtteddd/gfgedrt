@@ -236,6 +236,16 @@ def main():
     say("=" * 64)
     say(" 第 5 步 / 共 5 步：自检")
     say("=" * 64)
+    # squashfs 的落点随固件大小变化（加中文包/固化配置后会变），不能再写死偏移，
+    # 改为在固件段内按 64KB 边界动态搜索 hsqs 魔数。
+    sq_found = None
+    for base in range(OFF_HDR, OFF_FW + len(fw) - 4, BLOCK):
+        if out[base:base + 4] == SQUASHFS_MAGIC:
+            sq_found = base
+            break
+    if sq_found is not None:
+        say("  squashfs 落在 0x%06X（动态定位）" % sq_found)
+
     checks = [
         ("U-Boot 补丁（0x%X = fe）" % off, out[off] == 0xFE),
         ("2.4G 校准原样保留", out[OFF_FACTORY:OFF_FACTORY + 2] == b"\x28\x76"),
@@ -243,8 +253,7 @@ def main():
         ("假 LZMA 头（13 字节）",
          out[OFF_FW:OFF_FW + 13] == bytes.fromhex("6d00008000") + bytes(8)),
         ("真 LZMA 载荷（0x15200 = 6d）", out[OFF_PAYLOAD] == 0x6D),
-        ("squashfs 魔数（0x295000 = hsqs）",
-         out[0x295000:0x295004] == SQUASHFS_MAGIC),
+        ("squashfs 魔数 hsqs（动态搜索）", sq_found is not None),
     ]
     for name, good in checks:
         say("  %s %s" % ("✓" if good else "✗", name))

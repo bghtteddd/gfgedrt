@@ -1,6 +1,6 @@
 --- a/target/linux/ramips/image/mt7620.mk
 +++ b/target/linux/ramips/image/mt7620.mk
-@@ -1634,3 +1634,19 @@
+@@ -1634,3 +1634,17 @@
    SUPPORTED_DEVICES += kng_rc
  endef
  TARGET_DEVICES += zyxel_keenetic-viva
