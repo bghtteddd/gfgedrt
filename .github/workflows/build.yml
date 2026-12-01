@@ -8,6 +8,7 @@ on:
       - 'configs/**'
       - 'patches/**'
       - 'dts/**'
+      - 'files/**'
       - '.github/workflows/build.yml'
 
 jobs:
@@ -56,6 +57,16 @@ jobs:
             patch -p1 < "$p"
           done
           cp ../dts/mt7620a_tplink_cpe520g.dts target/linux/ramips/dts/
+
+      - name: 放入固化配置文件
+        run: |
+          cd openwrt
+          # 顶层 files/ 会在编译时合并进 rootfs：预置网络/无线/DHCP/密码/中文 + uci-defaults 兜底
+          mkdir -p files
+          cp -r ../files/. files/
+          chmod +x files/etc/uci-defaults/*
+          echo "--- 固化的文件 ---"
+          find files -type f | sort
 
       - name: 应用 config
         run: |
