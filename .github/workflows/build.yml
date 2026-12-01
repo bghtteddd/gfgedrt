@@ -23,19 +23,14 @@ jobs:
 
       - name: 释放磁盘空间
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
-                      /usr/local/lib/node_modules /opt/az /usr/lib/jvm
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/lib/node_modules /opt/az /usr/lib/jvm
           sudo apt-get clean
           df -h /
 
       - name: 安装编译依赖
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq \
-            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
-            gettext git libncurses-dev libssl-dev python3-setuptools rsync swig \
-            unzip zlib1g-dev file wget
+          sudo apt-get install -y -qq build-essential clang flex bison g++ gawk gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev file wget
 
       - name: 拉取 OpenWrt 源码
         run: |
@@ -54,16 +49,15 @@ jobs:
           cd openwrt
           # 0001~0003 打在 OpenWrt 源码树（路径都存在于仓库里）
           for p in ../patches/000[1-3]*.patch; do
-            echo "==> $(basename "$p")"
-            patch -p1 < "$p"
+            echo applying $p
+            patch -p1 < $p || exit 1
           done
           # 0004 改的是 Linux 内核驱动 drivers/net/wireless/ralink/rt2x00/rt2800lib.c，
           # 该路径不在 OpenWrt git 仓库里（内核源码是编译时才下载的），
           # 直接用 patch -p1 打会秒退 "can't find file to patch"，导致编译失败。
           # 正确做法：放进 mac80211 的补丁目录，编译 mac80211 时自动应用到内核源码。
           mkdir -p package/kernel/mac80211/patches/rt2x00
-          cp ../patches/0004-rt2800-accept-0x7628-eeprom.patch \
-             package/kernel/mac80211/patches/rt2x00/999-rt2800-accept-0x7628-eeprom.patch
+          cp ../patches/0004-rt2800-accept-0x7628-eeprom.patch package/kernel/mac80211/patches/rt2x00/999-rt2800-accept-0x7628-eeprom.patch
           echo "==> 0004 已放入 mac80211 补丁目录"
           cp ../dts/mt7620a_tplink_cpe520g.dts target/linux/ramips/dts/
 
@@ -77,11 +71,55 @@ jobs:
           echo "--- 固化的文件 ---"
           find files -type f | sort
 
-      - name: 应用 config
+      - name: 应用 config + 强制开启中文包
         run: |
           cd openwrt
           cp ../configs/cpe520g_defconfig .config
           make defconfig
+
+          # LuCI 24.10 的简体中文 po 目录叫 zh_Hans（不是 zh-cn），
+          # 语言总开关是 CONFIG_LUCI_LANG_zh_Hans，翻译包的 DEFAULT 取的就是它的值。
+          # 上一版只在种子里写 CONFIG_PACKAGE_luci-i18n-*-zh-cn=y，
+          # 结果 defconfig 阶段被静默丢弃，manifest 里一个中文包都没有。
+          # 这里直接从生成的 Kconfig 里枚举所有 -zh-cn 翻译包符号，逐个强制 =y。
+          COUNT=0
+          for sym in $(grep -rho 'config PACKAGE_luci-i18n-[A-Za-z0-9_-]*-zh-cn' tmp/ 2>/dev/null | sed 's/^config /CONFIG_/' | sort -u); do
+            sed -i '/^# '$sym' is not set$/d' .config
+            if grep -q ^$sym= .config; then
+              sed -i 's/^'$sym'=.*/'$sym'=y/' .config
+            else
+              echo $sym=y >> .config
+            fi
+            COUNT=$((COUNT+1))
+          done
+          echo "==> 枚举并强制开启的中文翻译包符号: $COUNT"
+
+          # 语言总开关同样强制打开
+          sed -i "/^# CONFIG_LUCI_LANG_zh_Hans is not set$/d" .config
+          if grep -q '^CONFIG_LUCI_LANG_zh_Hans=' .config; then
+            sed -i 's/^CONFIG_LUCI_LANG_zh_Hans=.*/CONFIG_LUCI_LANG_zh_Hans=y/' .config
+          else
+            echo 'CONFIG_LUCI_LANG_zh_Hans=y' >> .config
+          fi
+
+          # 再跑一次 defconfig，让依赖关系生效
+          make defconfig
+
+          echo "--- 生效的中文包配置 ---"
+          grep -E '^(CONFIG_LUCI_LANG_zh_Hans|CONFIG_PACKAGE_luci-i18n-.*-zh-cn)=' .config || true
+
+          # 硬校验：base 中文包必须真的是 y，否则编译出来还是没中文，直接失败省时间
+          if ! grep -q '^CONFIG_PACKAGE_luci-i18n-base-zh-cn=y$' .config; then
+            echo "!!! 中文包未生效，打印诊断信息后终止编译"
+            echo "--- Kconfig 中所有 i18n 符号 ---"
+            grep -rho 'config PACKAGE_luci-i18n-[A-Za-z0-9_-]*' tmp/ 2>/dev/null | sort -u | head -80
+            echo "--- luci-base po 目录 ---"
+            ls feeds/luci/modules/luci-base/po 2>/dev/null | head -60
+            echo "--- .config 中 zh 相关行 ---"
+            grep -i 'zh' .config | head -60
+            exit 1
+          fi
+
           echo "--- 最终选中的机型 ---"
           grep -E '^CONFIG_TARGET_(PROFILE|ramips_mt7620_DEVICE)' .config
 
@@ -103,4 +141,3 @@ jobs:
             openwrt/bin/targets/ramips/mt7620/sha256sums
           if-no-files-found: error
           retention-days: 30
-

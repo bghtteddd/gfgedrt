@@ -5,7 +5,7 @@
 
 # ---- 1. root 密码 admin123 ----
 if [ -f /etc/shadow ]; then
-	sed -i 's|^root:[^:]*:|root:$1$cpe520g$.FvJroooXHPA9wMdlBjyB0:|' /etc/shadow
+    sed -i 's|^root:[^:]*:|root:$1$cpe520g$.FvJroooXHPA9wMdlBjyB0:|' /etc/shadow
 fi
 
 # ---- 2. 网络：RTL8367S 全端口并入 LAN，管理 IP 避开主路由 ----
@@ -33,23 +33,36 @@ uci set wireless.default_radio0.disabled='1'
 # 若 WDS sta 接口不存在则新增；n 段按名字找，避免重复添加
 STA_FOUND=0
 for s in $(uci show wireless 2>/dev/null | sed -n 's/^\(wireless\.[^.]*\)\.mode=.*/\1/p'); do
-	[ "$(uci -q get $s.mode)" = "sta" ] && STA_FOUND=1
+    [ "$(uci -q get $s.mode)" = sta ] && STA_FOUND=1
 done
-if [ "$STA_FOUND" = "0" ]; then
-	uci add wireless wifi-iface >/dev/null
-	uci set wireless.@wifi-iface[-1].device='radio0'
-	uci set wireless.@wifi-iface[-1].network='lan'
-	uci set wireless.@wifi-iface[-1].mode='sta'
-	uci set wireless.@wifi-iface[-1].ssid='chen302-5G'
-	uci set wireless.@wifi-iface[-1].encryption='psk2'
-	uci set wireless.@wifi-iface[-1].key='A18377587169'
-	uci set wireless.@wifi-iface[-1].wds='1'
+if [ $STA_FOUND = 0 ]; then
+    uci add wireless wifi-iface >/dev/null
+    uci set wireless.@wifi-iface[-1].device='radio0'
+    uci set wireless.@wifi-iface[-1].network='lan'
+    uci set wireless.@wifi-iface[-1].mode='sta'
+    uci set wireless.@wifi-iface[-1].ssid='chen302-5G'
+    uci set wireless.@wifi-iface[-1].encryption='psk2'
+    uci set wireless.@wifi-iface[-1].key='A18377587169'
+    uci set wireless.@wifi-iface[-1].wds='1'
 fi
 uci commit wireless
 
-# ---- 5. LuCI 中文界面 ----
-[ -f /etc/config/luci ] || echo "config core 'main'" > /etc/config/luci
-uci set luci.main.lang='zh_cn'
+# ---- 5. LuCI 语言：确认中文翻译文件真的在，才设 zh_cn ----
+# 24.10 的翻译文件是 /usr/lib/lua/luci/i18n/<模块>.zh-cn.lmo（不是 zh-cn.lmo）
+# 没装中文包时硬设 zh_cn 会让前端取不到翻译，所以先探测再决定
+[ -f /etc/config/luci ] || echo config core main > /etc/config/luci
+ZH_OK=0
+ls /usr/lib/lua/luci/i18n/*.zh-cn.lmo >/dev/null 2>&1 && ZH_OK=1
+ls /usr/share/ucode/luci/i18n/*.zh-cn.lmo >/dev/null 2>&1 && ZH_OK=1
+[ -f /www/luci-static/resources/i18n/zh-cn.js ] && ZH_OK=1
+uci -q get luci.languages.zh_cn >/dev/null 2>&1 && ZH_OK=1
+if [ $ZH_OK = 1 ]; then
+    uci set luci.main.lang='zh_cn'
+    # 顺便补齐 languages 表，保证语言下拉里有简体中文可选
+    uci -q get luci.languages.zh_cn >/dev/null 2>&1 || uci set luci.languages.zh_cn='简体中文 (Simplified Chinese)'
+else
+    uci set luci.main.lang='en'
+fi
 uci commit luci
 
 exit 0
