@@ -1,0 +1,18 @@
+--- a/drivers/net/wireless/ralink/rt2x00/rt2800lib.c
++++ b/drivers/net/wireless/ralink/rt2x00/rt2800lib.c
+@@ -11043,6 +11043,15 @@ static int rt2800_init_eeprom(struct rt2x00_dev *rt2x00dev)
+ 	else
+ 		rf = rt2x00_get_field16(eeprom, EEPROM_NIC_CONF0_RF_TYPE);
+ 
++	/*
++	 * TP-LINK TL-CPE520G V1 has an MT7620A (RT6352) 2.4GHz radio but its
++	 * factory EEPROM stores 0x7628 (an MT7628 magic) as the chip id.
++	 * The calibration data itself is in the standard MT7620/rt2800 layout,
++	 * so remap 0x7628 to RF7620 to let the driver accept it.
++	 */
++	if (rt2x00_rt(rt2x00dev, RT6352) && rf == 0x7628)
++		rf = RF7620;
++
+ 	switch (rf) {
+ 	case RF2820:
+ 	case RF2850:
