@@ -1,6 +1,7 @@
 #!/bin/sh
 # TP-LINK TL-CPE520G V1.0 固化配置（随固件编译，首次启动/恢复出厂后自动执行）
-# 作用：网口全 LAN、管理 IP、关 DHCP、5G WDS 桥接 + 23dBm、root 密码、中文界面
+# 干净版：全端口 LAN、管理 IP 192.168.1.254、关 DHCP、2.4G 关闭、
+#         5G AP 信号拉满、root 密码、中文界面。不预置任何 WDS/桥接配置。
 # 放在 99_ 前缀保证在 OpenWrt 默认 config_generate / board.d 之后运行
 
 # ---- 1. root 密码 admin123 ----
@@ -8,43 +9,44 @@ if [ -f /etc/shadow ]; then
     sed -i 's|^root:[^:]*:|root:$1$cpe520g$.FvJroooXHPA9wMdlBjyB0:|' /etc/shadow
 fi
 
-# ---- 2. 网络：RTL8367S 全端口并入 LAN，管理 IP 避开主路由 ----
+# ---- 2. 网络：RTL8367S 全端口并入 LAN，管理 IP 192.168.1.254 ----
 # board.d 可能生成两个 VLAN，删掉第二个并让第一个占满所有端口
 uci -q delete network.@switch_vlan[1]
 uci set network.@switch_vlan[0].device='switch1'
 uci set network.@switch_vlan[0].vlan='1'
 uci set network.@switch_vlan[0].ports='0 1 2 3 4 5 6 7t'
-uci set network.lan.ipaddr='192.168.1.2'
+uci set network.lan.ipaddr='192.168.1.254'
 uci set network.lan.netmask='255.255.255.0'
 uci set network.lan.gateway='192.168.1.1'
 uci set network.lan.dns='192.168.1.1'
 uci commit network
 
-# ---- 3. 关闭本机 DHCP（由主路由统一发地址）----
+# ---- 3. 关闭本机 DHCP（干净桥接，地址由上游统一发；需要本机发地址请自行开启）----
 uci set dhcp.lan.ignore='1'
 uci commit dhcp
 
-# ---- 4. 5G 无线：功率拉满 + WDS 桥接主路由 ----
-uci set wireless.radio0.disabled='0'
-uci set wireless.radio0.country='US'
-uci set wireless.radio0.txpower='23'
-# 默认 AP 禁用（CPE 做桥接客户端，不再单独发热点）
-uci set wireless.default_radio0.disabled='1'
-# 若 WDS sta 接口不存在则新增；n 段按名字找，避免重复添加
-STA_FOUND=0
-for s in $(uci show wireless 2>/dev/null | sed -n 's/^\(wireless\.[^.]*\)\.mode=.*/\1/p'); do
-    [ "$(uci -q get $s.mode)" = sta ] && STA_FOUND=1
+# ---- 4. 无线：删掉所有 WDS/sta 配置；2.4G 关闭；5G AP 信号拉满 ----
+# 4a. 删除所有 sta 模式接口（chen302-5G 的 WDS 等），一个不留
+for s in $(uci show wireless 2>/dev/null | sed -n 's/^\(wireless\.[^.]*\)\.mode=sta$/\1/p'); do
+    uci -q delete "$s"
 done
-if [ $STA_FOUND = 0 ]; then
-    uci add wireless wifi-iface >/dev/null
-    uci set wireless.@wifi-iface[-1].device='radio0'
-    uci set wireless.@wifi-iface[-1].network='lan'
-    uci set wireless.@wifi-iface[-1].mode='sta'
-    uci set wireless.@wifi-iface[-1].ssid='chen302-5G'
-    uci set wireless.@wifi-iface[-1].encryption='psk2'
-    uci set wireless.@wifi-iface[-1].key='A18377587169'
-    uci set wireless.@wifi-iface[-1].wds='1'
-fi
+# 4b. 按 band 遍历设备：2.4G 一律关闭，5G 拉满
+for d in $(uci show wireless 2>/dev/null | sed -n 's/^\(wireless\.[^.]*\)\.band=.*/\1/p'); do
+    band=$(uci -q get "$d.band")
+    case "$band" in
+        2g|2.4g)
+            uci set "$d.disabled=1"
+            ;;
+        5g)
+            uci set "$d.disabled=0"
+            uci set "$d.country=US"
+            uci set "$d.txpower=30"
+            uci set "$d.htmode=VHT80"
+            ;;
+    esac
+done
+# 4c. 5G AP 启用，SSID/密码用固件默认值，用户可自行修改
+uci set wireless.default_radio0.disabled='0'
 uci commit wireless
 
 # ---- 5. LuCI 语言：确认中文翻译文件真的在，才设 zh_cn ----
