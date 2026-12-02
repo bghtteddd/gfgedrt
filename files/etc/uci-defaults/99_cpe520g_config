@@ -1,36 +1,64 @@
 #!/bin/sh
 # TP-LINK TL-CPE520G V1.0 固化配置（随固件编译，首次启动/恢复出厂后自动执行）
-# 干净版：全端口 LAN、管理 IP 192.168.1.254、关 DHCP、2.4G 关闭、
-#         5G AP 信号拉满、root 密码、中文界面。不预置任何 WDS/桥接配置。
-# 放在 99_ 前缀保证在 OpenWrt 默认 config_generate / board.d 之后运行
+# 路由模式：WAN 口(端口4) DHCP 取外网，LAN 口(端口3)+5G AP 发射，LAN 开 DHCP，
+#          管理 IP 192.168.1.254、5G 信号拉满、root 密码、中文界面。
+# 不预置任何 WDS/sta 配置，不做 2.4G。放在 99_ 前缀保证在 board.d 之后运行。
 
 # ---- 1. root 密码 admin123 ----
 if [ -f /etc/shadow ]; then
     sed -i 's|^root:[^:]*:|root:$1$cpe520g$.FvJroooXHPA9wMdlBjyB0:|' /etc/shadow
 fi
 
-# ---- 2. 网络：RTL8367S 全端口并入 LAN，管理 IP 192.168.1.254 ----
-# board.d 可能生成两个 VLAN，删掉第二个并让第一个占满所有端口
-uci -q delete network.@switch_vlan[1]
+# ---- 2. 网络：标准路由模式，WAN=eth0.2(DHCP)，LAN=eth0.1(静态 .254) ----
+# 端口映射（见 02_network 补丁）：switch1 端口3=LAN、端口4=WAN、端口7=CPU(tag)
+# 先清掉 board.d 可能生成的第二个 VLAN，再明确写两个 VLAN 分离 WAN/LAN
+while uci -q get network.@switch_vlan[1] >/dev/null 2>&1; do
+    uci -q delete network.@switch_vlan[1]
+done
 uci set network.@switch_vlan[0].device='switch1'
 uci set network.@switch_vlan[0].vlan='1'
-uci set network.@switch_vlan[0].ports='0 1 2 3 4 5 6 7t'
+uci set network.@switch_vlan[0].ports='3 7t'
+uci add network switch_vlan >/dev/null 2>&1
+uci set network.@switch_vlan[1].device='switch1'
+uci set network.@switch_vlan[1].vlan='2'
+uci set network.@switch_vlan[1].ports='4 7t'
+
+# LAN 静态地址，路由模式下网关由 WAN 口 DHCP 下发，LAN 上不设 gateway/dns
+uci -q delete network.lan.gateway
+uci -q delete network.lan.dns
+uci set network.lan.proto='static'
 uci set network.lan.ipaddr='192.168.1.254'
 uci set network.lan.netmask='255.255.255.0'
-uci set network.lan.gateway='192.168.1.1'
-uci set network.lan.dns='192.168.1.1'
+# WAN 口走 DHCP 客户端拿上级路由地址
+uci set network.wan.proto='dhcp'
+uci -q delete network.wan.ipaddr
+uci -q delete network.wan.netmask
+uci -q delete network.wan.gateway
+uci -q delete network.wan.dns
 uci commit network
 
-# ---- 3. 关闭本机 DHCP（干净桥接，地址由上游统一发；需要本机发地址请自行开启）----
-uci set dhcp.lan.ignore='1'
+# ---- 3. DHCP：LAN 口开启 DHCP 服务，给下游设备发地址；WAN 口保持客户端 ----
+uci -q delete dhcp.lan.ignore
+uci set dhcp.lan.interface='lan'
+uci set dhcp.lan.start='100'
+uci set dhcp.lan.limit='150'
+uci set dhcp.lan.leasetime='12h'
+uci set dhcp.lan.dhcpv4='server'
+uci set dhcp.lan.dhcpv6='server'
+uci set dhcp.lan.ra='server'
+uci -q delete dhcp.lan.ra_flags
+uci add_list dhcp.lan.ra_flags='managed-config'
+uci add_list dhcp.lan.ra_flags='other-config'
+uci set dhcp.wan.interface='wan'
+uci set dhcp.wan.ignore='1'
 uci commit dhcp
 
-# ---- 4. 无线：删掉所有 WDS/sta 配置；2.4G 关闭；5G AP 信号拉满 ----
-# 4a. 删除所有 sta 模式接口（chen302-5G 的 WDS 等），一个不留
+# ---- 4. 无线：删掉所有 sta/WDS 接口；只留 5G AP 并把信号拉满；2.4G 关闭 ----
+# 4a. 删除所有 sta 模式接口（chen302-5G 等 WDS），一个不留
 for s in $(uci show wireless 2>/dev/null | sed -n 's/^\(wireless\.[^.]*\)\.mode=sta$/\1/p'); do
     uci -q delete "$s"
 done
-# 4b. 按 band 遍历设备：2.4G 一律关闭，5G 拉满
+# 4b. 按 band 遍历设备：5G 拉满，2.4G 一律关闭
 for d in $(uci show wireless 2>/dev/null | sed -n 's/^\(wireless\.[^.]*\)\.band=.*/\1/p'); do
     band=$(uci -q get "$d.band")
     case "$band" in
@@ -39,13 +67,14 @@ for d in $(uci show wireless 2>/dev/null | sed -n 's/^\(wireless\.[^.]*\)\.band=
             ;;
         5g)
             uci set "$d.disabled=0"
+            uci set "$d.channel=auto"
             uci set "$d.country=US"
             uci set "$d.txpower=30"
             uci set "$d.htmode=VHT80"
             ;;
     esac
 done
-# 4c. 5G AP 启用，SSID/密码用固件默认值，用户可自行修改
+# 4c. 5G 默认 AP 启用，SSID/密码用固件默认值，用户可自行修改
 uci set wireless.default_radio0.disabled='0'
 uci commit wireless
 

@@ -22,7 +22,14 @@ config dnsmasq
 
 config dhcp 'lan'
 	option interface 'lan'
-	option ignore '1'
+	option start '100'
+	option limit '150'
+	option leasetime '12h'
+	option dhcpv4 'server'
+	option dhcpv6 'server'
+	option ra 'server'
+	list ra_flags 'managed-config'
+	list ra_flags 'other-config'
 
 config dhcp 'wan'
 	option interface 'wan'
