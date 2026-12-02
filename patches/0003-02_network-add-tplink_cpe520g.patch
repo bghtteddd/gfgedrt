@@ -5,15 +5,15 @@
  			"1:lan:3" "2:lan:4" "3:lan:1" "4:lan:2" "0:wan" "6@eth0"
  		;;
 +	tplink,cpe520g-v1)
-+		# CPE520G 是 2 口网桥设备，RTL8367S extif1 = CPU port 7。
-+		# 端口映射按 D121G/Archer C5 v4 参考设计保守推断：
-+		#   port 4 = 主口(WAN), port 3 = LAN, port 7 = CPU(tag)
-+		# ⚠ 真机若网口不通，开机后 `swconfig dev switch1 show` 看哪个口 link up，
-+		#   再改这里的端口编号。LED/网口不影响系统启动。
++		# CPE520G 是 2 口设备，RTL8367S extif1 = CPU port 7。
++		# 端口映射真机实测确认（swconfig + U-Boot "set LAN/WAN LLLLW"）：
++		#   port 2 = LAN(真机插线 link up + ARP 验证), port 3 = LAN(同参考设计),
++		#   port 4 = WAN, port 7 = CPU(tag)
++		# 与 D121G/Archer C5 v4 同一套 RTL8367S 参考设计。
 +		ucidef_add_switch "switch0"
 +		ucidef_add_switch_attr "switch0" "enable" "0"
 +		ucidef_add_switch "switch1" \
-+			"3:lan" "4:wan" "7@eth0"
++			"2:lan" "3:lan" "4:wan" "7@eth0"
 +		;;
  	tplink,archer-c5-v4)
  		ucidef_add_switch "switch0"

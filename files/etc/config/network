@@ -40,7 +40,7 @@ config switch
 config switch_vlan
 	option device 'switch1'
 	option vlan '1'
-	option ports '3 7t'
+	option ports '2 3 7t'
 
 config switch_vlan
 	option device 'switch1'

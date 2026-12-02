@@ -1,6 +1,6 @@
 #!/bin/sh
 # TP-LINK TL-CPE520G V1.0 固化配置（随固件编译，首次启动/恢复出厂后自动执行）
-# 路由模式：WAN 口(端口4) DHCP 取外网，LAN 口(端口3)+5G AP 发射，LAN 开 DHCP，
+# 路由模式：WAN 口(端口4) DHCP 取外网，LAN 口(端口2/3)+5G AP 发射，LAN 开 DHCP，
 #          管理 IP 192.168.1.254、5G 信号拉满、root 密码、中文界面。
 # 不预置任何 WDS/sta 配置，不做 2.4G。放在 99_ 前缀保证在 board.d 之后运行。
 
@@ -10,14 +10,15 @@ if [ -f /etc/shadow ]; then
 fi
 
 # ---- 2. 网络：标准路由模式，WAN=eth0.2(DHCP)，LAN=eth0.1(静态 .254) ----
-# 端口映射（见 02_network 补丁）：switch1 端口3=LAN、端口4=WAN、端口7=CPU(tag)
+# 端口映射（真机 swconfig 实测 + U-Boot "set LAN/WAN LLLLW"）：
+#   switch1 port2=LAN(真机插线验证), port3=LAN(同参考设计), port4=WAN, port7=CPU(tag)
 # 先清掉 board.d 可能生成的第二个 VLAN，再明确写两个 VLAN 分离 WAN/LAN
 while uci -q get network.@switch_vlan[1] >/dev/null 2>&1; do
     uci -q delete network.@switch_vlan[1]
 done
 uci set network.@switch_vlan[0].device='switch1'
 uci set network.@switch_vlan[0].vlan='1'
-uci set network.@switch_vlan[0].ports='3 7t'
+uci set network.@switch_vlan[0].ports='2 3 7t'
 uci add network switch_vlan >/dev/null 2>&1
 uci set network.@switch_vlan[1].device='switch1'
 uci set network.@switch_vlan[1].vlan='2'
