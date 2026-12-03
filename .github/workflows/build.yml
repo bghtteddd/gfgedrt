@@ -3,7 +3,7 @@ name: Build OpenWrt for TP-LINK CPE520G
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, openwrt-25.12 ]
     paths:
       - 'configs/**'
       - 'patches/**'
@@ -34,7 +34,7 @@ jobs:
 
       - name: 拉取 OpenWrt 源码
         run: |
-          git clone --depth 1 -b v24.10.2 \
+          git clone --depth 1 -b v25.12.6 \
             https://github.com/openwrt/openwrt.git openwrt
           cd openwrt && git log -1 --format='OpenWrt %h %ad'
 
@@ -50,7 +50,7 @@ jobs:
           # 0001~0003 打在 OpenWrt 源码树（路径都存在于仓库里）
           for p in ../patches/000[1-3]*.patch; do
             echo applying $p
-            patch -p1 < $p || exit 1
+            patch -p1 --forward -F3 < $p || exit 1
           done
           # 0004 改的是 Linux 内核驱动 drivers/net/wireless/ralink/rt2x00/rt2800lib.c，
           # 该路径不在 OpenWrt git 仓库里（内核源码是编译时才下载的），
