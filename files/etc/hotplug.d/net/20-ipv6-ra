@@ -1,0 +1,15 @@
+#!/bin/sh
+# CPE520G: 本机是路由器，net.ipv6.conf.all.forwarding=1。
+# Linux 规定：转发开启时，接口必须 accept_ra=2 才会接受上游 RA 并安装
+# IPv6 GUA 和默认路由（accept_ra=1 只在非转发时有效）。
+# 该值在 /proc 里重启即丢，故用 hotplug 在 sta 接口出现时补上。
+# 只针对 phy0-sta0（WiFi 客户端回程），不影响 LAN/AP 侧。
+case "$ACTION" in
+	add|up) ;;
+	*) exit 0 ;;
+esac
+
+[ "$INTERFACE" = "phy0-sta0" ] || exit 0
+[ -w /proc/sys/net/ipv6/conf/phy0-sta0/accept_ra ] || exit 0
+
+echo 2 > /proc/sys/net/ipv6/conf/phy0-sta0/accept_ra

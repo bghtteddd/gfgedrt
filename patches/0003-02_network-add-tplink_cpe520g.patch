@@ -1,24 +1,25 @@
 --- a/target/linux/ramips/mt7620/base-files/etc/board.d/02_network
 +++ b/target/linux/ramips/mt7620/base-files/etc/board.d/02_network
-@@ -237,6 +237,17 @@
+@@ -237,6 +237,18 @@
  		ucidef_add_switch "switch0" \
  			"1:lan:3" "2:lan:4" "3:lan:1" "4:lan:2" "0:wan" "6@eth0"
  		;;
 +	tplink,cpe520g-v1)
 +		# CPE520G 是 2 口设备，RTL8367S extif1 = CPU port 7。
-+		# 端口映射真机实测确认（swconfig + U-Boot "set LAN/WAN LLLLW"）：
-+		#   port 2 = LAN(真机插线 link up + ARP 验证), port 3 = LAN(同参考设计),
-+		#   port 4 = WAN, port 7 = CPU(tag)
++		# 端口映射真机实测确认（swconfig link 状态）：
++		#   两个物理网口分别对应 port1 和 port2，都划进 LAN，
++		#   否则网线插到 port1 那个口时进不了管理页。
++		#   port 3 = LAN(同参考设计), port 4 = WAN, port 7 = CPU(tag)
 +		# 与 D121G/Archer C5 v4 同一套 RTL8367S 参考设计。
 +		ucidef_add_switch "switch0"
 +		ucidef_add_switch_attr "switch0" "enable" "0"
 +		ucidef_add_switch "switch1" \
-+			"2:lan" "3:lan" "4:wan" "7@eth0"
++			"1:lan" "2:lan" "3:lan" "4:wan" "7@eth0"
 +		;;
  	tplink,archer-c5-v4)
  		ucidef_add_switch "switch0"
  		ucidef_add_switch_attr "switch0" "enable" "0"
-@@ -435,6 +446,7 @@
+@@ -435,6 +447,7 @@
  	tplink,ec220-g5-v2)
  		wan_mac=$(macaddr_add "$(mtd_get_mac_binary rom 0xf100)" 1)
  		;;

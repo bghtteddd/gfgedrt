@@ -26,14 +26,27 @@ config dhcp 'lan'
 	option limit '150'
 	option leasetime '12h'
 	option dhcpv4 'server'
-	option dhcpv6 'server'
-	option ra 'server'
-	list ra_flags 'managed-config'
-	list ra_flags 'other-config'
+	# IPv6 走 relay 中继（真机验证过的方案）：
+	# 上游网关（天翼/光猫类）只回 IA_NA 地址、不派 IA_PD 前缀（/0、/56、/60 全试过都没有），
+	# 所以没法做 PD 下发；改用 relay，客户端直接拿上游 GUA（240e:.../64），
+	# 网关由本机 NDP 代理转发，端到端原生 IPv6、不做 NAT，Windows 也判定为 Internet。
+	option dhcpv6 'relay'
+	option ra 'relay'
+	option ndp 'relay'
+	option ra_mtu '1480'
 
 config dhcp 'wan'
 	option interface 'wan'
 	option ignore '1'
+
+# WiFi 客户端回程口作为 relay 的 master（没有这条时 relay 不会往 LAN 转 RA）
+config dhcp 'wwan'
+	option interface 'wwan'
+	option master '1'
+	option ignore '1'
+	option dhcpv6 'relay'
+	option ra 'relay'
+	option ndp 'relay'
 
 config odhcpd 'odhcpd'
 	option maindhcp '0'

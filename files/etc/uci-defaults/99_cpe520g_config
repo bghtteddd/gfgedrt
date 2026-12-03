@@ -10,15 +10,17 @@ if [ -f /etc/shadow ]; then
 fi
 
 # ---- 2. 网络：标准路由模式，WAN=eth0.2(DHCP)，LAN=eth0.1(静态 .254) ----
-# 端口映射（真机 swconfig 实测 + U-Boot "set LAN/WAN LLLLW"）：
-#   switch1 port2=LAN(真机插线验证), port3=LAN(同参考设计), port4=WAN, port7=CPU(tag)
+# 端口映射（真机 swconfig 实测）：
+#   本机两个物理网口分别对应 switch1 port1 与 port2，都必须划进 LAN，
+#   否则网线插到 port1 那个口时进不了管理页（这是之前"网口不通"的根因）。
+#   port3=LAN(同参考设计), port4=WAN, port7=CPU(tag)
 # 先清掉 board.d 可能生成的第二个 VLAN，再明确写两个 VLAN 分离 WAN/LAN
 while uci -q get network.@switch_vlan[1] >/dev/null 2>&1; do
     uci -q delete network.@switch_vlan[1]
 done
 uci set network.@switch_vlan[0].device='switch1'
 uci set network.@switch_vlan[0].vlan='1'
-uci set network.@switch_vlan[0].ports='2 3 7t'
+uci set network.@switch_vlan[0].ports='1 2 3 7t'
 uci add network switch_vlan >/dev/null 2>&1
 uci set network.@switch_vlan[1].device='switch1'
 uci set network.@switch_vlan[1].vlan='2'
@@ -45,14 +47,30 @@ uci set dhcp.lan.start='100'
 uci set dhcp.lan.limit='150'
 uci set dhcp.lan.leasetime='12h'
 uci set dhcp.lan.dhcpv4='server'
-uci set dhcp.lan.dhcpv6='server'
-uci set dhcp.lan.ra='server'
+# IPv6：relay 中继（真机验证）。上游只回 IA_NA、不派 IA_PD（/0、/56、/60 都试过），
+# 无法做 PD 下发，所以让客户端直接拿上游 GUA，网关由本机 NDP 代理，端到端原生无 NAT。
+uci set dhcp.lan.dhcpv6='relay'
+uci set dhcp.lan.ra='relay'
+uci set dhcp.lan.ndp='relay'
+uci set dhcp.lan.ra_mtu='1480'
 uci -q delete dhcp.lan.ra_flags
-uci add_list dhcp.lan.ra_flags='managed-config'
-uci add_list dhcp.lan.ra_flags='other-config'
+uci -q delete dhcp.lan.ra_default
 uci set dhcp.wan.interface='wan'
 uci set dhcp.wan.ignore='1'
+# WiFi 客户端回程口作为 relay master（用户自行配好 sta 后生效）
+uci set dhcp.wwan='dhcp'
+uci set dhcp.wwan.interface='wwan'
+uci set dhcp.wwan.master='1'
+uci set dhcp.wwan.ignore='1'
+uci set dhcp.wwan.dhcpv6='relay'
+uci set dhcp.wwan.ra='relay'
+uci set dhcp.wwan.ndp='relay'
 uci commit dhcp
+
+# ---- 3b. IPv6 不做 NAT ----
+# relay 下客户端持有上游 GUA，走原生路由；若误开 masq6 会把 GUA 再 NAT 一层，务必关掉。
+uci -q set firewall.@zone[1].masq6='0'
+uci commit firewall
 
 # ---- 4. 无线：删掉所有 sta/WDS 接口；只留 5G AP 并把信号拉满；2.4G 关闭 ----
 # 4a. 删除所有 sta 模式接口（chen302-5G 等 WDS），一个不留
@@ -68,7 +86,9 @@ for d in $(uci show wireless 2>/dev/null | sed -n 's/^\(wireless\.[^.]*\)\.band=
             ;;
         5g)
             uci set "$d.disabled=0"
-            uci set "$d.channel=auto"
+            # 固定 149（5.8G 非 DFS）：auto 会被 ACS 选到 DFS 信道(100-144)，
+            # 国内手机普遍不支持导致扫不到 SSID；165 在 VHT80 下驱动拒绝。
+            uci set "$d.channel=149"
             uci set "$d.country=US"
             uci set "$d.txpower=30"
             uci set "$d.htmode=VHT80"
