@@ -1,5 +1,5 @@
---- a/target/linux/ramips/mt7620/config-6.6
-+++ b/target/linux/ramips/mt7620/config-6.6
+--- a/target/linux/ramips/mt7620/config-6.12
++++ b/target/linux/ramips/mt7620/config-6.12
 @@ -129,6 +129,7 @@
  CONFIG_MTD_SPI_NOR=y
  CONFIG_MTD_SPI_NOR_USE_VARIABLE_ERASE=y
