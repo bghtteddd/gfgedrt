@@ -1,0 +1,47 @@
+#!/bin/sh
+#
+# TP-LINK TL-CPE520G —— 启动兜底修正
+#
+# 背景（真机踩坑）：
+#   OpenWrt 25.12 的 wifi-scripts 在 /usr/share/ucode/wifi/supplicant.uc:279 有硬性判断：
+#     interface.bridge && mode=='sta' && !wds && !multi_ap  ->  setup_failed('BRIDGE_NOT_ALLOWED')
+#   也就是说，只要 sta（无线客户端/回程）接口的 network 里混进了桥（lan/wan），
+#   wifi-scripts 会直接放弃创建这个接口：phy0-sta0 不出现，wwan 报 NO_DEVICE，
+#   整机没有任何上行，表面现象就是"5G 桥接突然不通了"。
+#
+#   这个坑的两个来源：
+#     1) 从 24.10 升级时 rootfs_data（jffs2 overlay）没被清，旧 /etc/config/wireless
+#        里是 network 'wwan lan wan wan6'，被 25.12 原样继承；
+#     2) 恢复的配置备份里带了同样的多网络写法。
+#
+# 本脚本在每次启动、网络起来之后做一次幂等收敛：把 sta 的 network 收敛为 wwan。
+# 不碰 SSID / 密钥 / 加密方式，用户自定义的无线配置照旧保留。
+# 只有真的改动过才 commit + reload，正常启动零开销。
+
+FIXED=0
+
+# ---- 1. 确保 wwan 逻辑接口存在，否则 sta 无处可挂 ----
+if ! uci -q get network.wwan >/dev/null 2>&1; then
+	uci -q set network.wwan='interface'
+	uci -q set network.wwan.proto='dhcp'
+	uci -q commit network
+	logger -t cpe520g "已补建 network.wwan (proto=dhcp)"
+	FIXED=1
+fi
+
+# ---- 2. 所有 sta 接口的 network 只保留 wwan ----
+for s in $(uci -q show wireless 2>/dev/null | sed -n 's/^wireless\.\([A-Za-z0-9_]*\)=wifi-iface$/\1/p'); do
+	[ "$(uci -q get wireless.$s.mode)" = "sta" ] || continue
+	net="$(uci -q get wireless.$s.network)"
+	[ "$net" = "wwan" ] && continue
+	uci -q set wireless.$s.network='wwan'
+	logger -t cpe520g "sta '$s' network '$net' -> 'wwan'（规避 BRIDGE_NOT_ALLOWED）"
+	FIXED=1
+done
+
+if [ "$FIXED" = "1" ]; then
+	uci -q commit wireless
+	ubus call network reload
+fi
+
+exit 0
